@@ -1,0 +1,100 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Закупки{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Закупки для «{{ active_store.name }}»</h1>
+  <p class="muted">Поставка кладёт товар на склад и забирает деньги из кассы. Пока заказ в пути, его сумма зарезервирована: одни и те же деньги нельзя пообещать дважды.</p>
+</div>
+
+<div class="cols orders-cols">
+  <form method="post" action="{% url 'order_create' %}" id="order-form" class="block" data-busy="Оформляем заказ…" data-available="{{ available }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'orders' %}">
+
+    <h2>1. Поставщик</h2>
+    <div class="suppliers">
+      {% for s in suppliers %}
+      <label class="supplier">
+        <input type="radio" name="supplier" value="{{ s.id }}" data-percent="{{ s.cost_percent }}" data-min="{{ s.min_batch }}" data-lead="{{ s.lead_days }}"
+               {% if s.id == default_supplier.id %}checked{% endif %}>
+        <span class="supplier-body">
+          <strong>{{ s.name }}</strong>
+          <span class="supplier-meta">{{ s.cost_percent }}% от рыночной цены · {% if s.lead_days == 0 %}сразу{% else %}через {{ s.lead_days }} дн.{% endif %}</span>
+          <small>{{ s.description }}</small>
+        </span>
+      </label>
+      {% endfor %}
+      {% for s in locked_suppliers %}
+      <div class="supplier locked"><span class="supplier-body"><strong>🔒 {{ s.name }}</strong><small>{{ s.description }} Откроется на следующих этапах.</small></span></div>
+      {% endfor %}
+    </div>
+
+    <h2 class="spaced">2. Сколько чего</h2>
+    <div class="table-wrap">
+    <table class="data compact" id="order-lines">
+      <thead><tr><th>Товар</th><th class="num">Сейчас</th><th class="num">Цена за шт.</th><th>Заказать</th><th class="num">Сумма</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr data-base="{{ r.p.unit_cost }}">
+          <td><span class="emo">{{ r.p.emoji }}</span> {{ r.p.name }}</td>
+          <td class="num">{{ r.item.quantity }}{% if r.incoming %} <small class="sub">+{{ r.incoming }}</small>{% endif %}</td>
+          <td class="num unit">{{ r.cost|money }}</td>
+          <td><input type="number" min="0" name="qty_{{ r.p.id }}" inputmode="numeric" placeholder="0" aria-label="Количество: {{ r.p.name }}"></td>
+          <td class="num line-total">—</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    <div class="order-sum" aria-live="polite">
+      <div><span>Итого</span><strong id="sum-total">$0.00</strong></div>
+      <div><span>Свободно в кассе</span><strong>{{ available|money }}</strong></div>
+      <div><span>Останется</span><strong id="sum-left">{{ available|money }}</strong></div>
+    </div>
+    <p id="order-warn" class="warnbox" hidden></p>
+    <button class="btn btn-primary" id="order-submit">Оформить заказ</button>
+    <small class="muted">Если денег не хватит, система откажет и подскажет максимум, который можно взять.</small>
+  </form>
+
+  <div class="stack">
+    <section class="block">
+      <h2>В пути</h2>
+      {% for o in pending %}
+      <article class="order">
+        <header>
+          <strong>Заказ №{{ o.id }}</strong> · {{ o.supplier.name }}
+          <span class="badge b-wait">приедет в день {{ o.arrives_day }}</span>
+        </header>
+        <p>{% for l in o.lines.all %}{{ l.product.emoji }} {{ l.product.name }} × {{ l.quantity }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+        <p class="muted small">{{ o.total_cost|money }} спишутся при доставке · {% if o.source == 'auto' %}автозаказ{% else %}вручную{% endif %}</p>
+        <form method="post" action="{% url 'order_cancel' o.id %}" data-confirm="Отменить заказ №{{ o.id }}?">
+          {% csrf_token %}<input type="hidden" name="next" value="{% url 'orders' %}">
+          <button class="btn btn-mini">Отменить</button>
+        </form>
+      </article>
+      {% empty %}
+      <p class="empty">Ничего не едет. Заказы у «Рынка» приезжают сразу, поэтому здесь появятся только заказы у оптовиков.</p>
+      {% endfor %}
+    </section>
+
+    <section class="block">
+      <h2>История</h2>
+      {% for o in history %}
+      <article class="order past">
+        <header>
+          <strong>№{{ o.id }}</strong> · {{ o.supplier.name }}
+          <span class="badge {% if o.status == 'delivered' %}b-ok{% elif o.status == 'failed' %}b-bad{% else %}b-off{% endif %}">{{ o.get_status_display }}{% if o.delivered_day %}, день {{ o.delivered_day }}{% endif %}</span>
+        </header>
+        <p class="small">{% for l in o.lines.all %}{{ l.product.name }} × {{ l.quantity }}{% if not forloop.last %}, {% endif %}{% endfor %} — {{ o.total_cost|money }}</p>
+        {% if o.failure_reason %}<p class="neg small">{{ o.failure_reason }}</p>{% endif %}
+      </article>
+      {% empty %}
+      <p class="empty">Заказов ещё не было.</p>
+      {% endfor %}
+    </section>
+  </div>
+</div>
+{% endblock %}

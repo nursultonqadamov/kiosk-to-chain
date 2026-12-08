@@ -1,0 +1,56 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Сеть{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Торговая сеть</h1>
+  <p class="muted">У каждой точки своя касса, свои остатки и свой журнал. Деньги владельца лежат отдельно и не относятся ни к одной точке.</p>
+</div>
+
+<section class="stores" aria-label="Точки">
+  {% for c in cards %}
+  <article class="store-card {% if c.store.id == active_store.id %}current{% endif %}">
+    <header>
+      <h2>{{ c.store.name }}</h2>
+      {% if c.store.is_main %}<span class="badge b-off">главная</span>{% endif %}
+      {% if c.store.id == active_store.id %}<span class="badge b-ok">выбрана</span>{% endif %}
+    </header>
+    <dl>
+      <div><dt>Касса</dt><dd>{{ c.store.cash|money }}</dd></div>
+      <div><dt>Товар (себест.)</dt><dd>{{ c.inventory|money }}</dd></div>
+      <div><dt>Аренда в день</dt><dd>{{ c.store.rent_per_day|money }}</dd></div>
+      <div><dt>Прибыль за 7 дн.</dt><dd class="{% if c.week %}{{ c.week.net_profit|tone }}{% endif %}">{% if c.week %}{{ c.week.net_profit|smoney }}{% else %}—{% endif %}</dd></div>
+      <div><dt>Открыта</dt><dd>день {{ c.store.opened_day }}</dd></div>
+      <div><dt>Поток покупателей</dt><dd>{{ c.store.traffic|f2 }}×</dd></div>
+    </dl>
+    {% if c.last %}<p class="muted small">Последний день: {{ c.last.customers }} покупателей, выручка {{ c.last.revenue|money }}.</p>{% endif %}
+    {% if c.store.id != active_store.id %}
+    <form method="post" action="{% url 'select_store' %}">{% csrf_token %}
+      <input type="hidden" name="store" value="{{ c.store.id }}"><input type="hidden" name="next" value="{% url 'dashboard' %}">
+      <button class="btn btn-ghost">Перейти в эту точку</button>
+    </form>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+<section class="block">
+  <h2>Открыть новую точку</h2>
+  {% if can_open %}
+  <p>Стоит {{ need|money }} из выбранной кассы: {{ cfg.fee|money }} — расход на открытие, {{ cfg.seed_capital|money }} — стартовые деньги, которые переходят новой точке и остаются в сети. Новая точка работает с потоком {{ cfg.traffic|f2 }}× от обычного, пока вы её не раскрутите.</p>
+  <form method="post" action="{% url 'store_open' %}" class="inline-form wrap" data-busy="Открываем точку…">
+    {% csrf_token %}
+    <label>Название <input name="name" placeholder="Например, «У вокзала»" required maxlength="80"></label>
+    <label>Платить из кассы
+      <select name="source">{% for s in stores %}<option value="{{ s.id }}" {% if s.id == active_store.id %}selected{% endif %}>{{ s.name }} — {{ s.cash|money }}</option>{% endfor %}</select>
+    </label>
+    <button class="btn btn-primary">Открыть точку</button>
+  </form>
+  {% elif full %}
+  <p class="empty">В сети уже {{ cfg.max_stores }} точек — это максимум.</p>
+  {% else %}
+  <p class="empty">🔒 Новые точки открываются на этапе «Торговая сеть». {% if not stage.final %}Сейчас вы на этапе «{{ stage.stage_name }}»: <a href="{% url 'dashboard' %}">условия перехода на главной</a>.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

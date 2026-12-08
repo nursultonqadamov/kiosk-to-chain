@@ -1,0 +1,82 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Склад{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Склад: {{ active_store.name }}</h1>
+  <p class="muted">Цену на полке задаёте вы. Дороже привычной — часть покупателей проходит мимо, дешевле — товар чуть заметнее. Остатки и себестоимость считаются из журнала операций.</p>
+</div>
+
+<form class="filters" method="get">
+  <label>Поиск <input type="search" name="q" value="{{ q }}" placeholder="Название товара"></label>
+  <label>Показать
+    <select name="status">
+      <option value="">Все</option>
+      <option value="in" {% if status == 'in' %}selected{% endif %}>Есть на складе</option>
+      <option value="low" {% if status == 'low' %}selected{% endif %}>Мало (до 10 шт.)</option>
+      <option value="out" {% if status == 'out' %}selected{% endif %}>Нет в наличии</option>
+    </select>
+  </label>
+  <button class="btn btn-ghost">Применить</button>
+  {% if q or status %}<a class="btn btn-link" href="{% url 'inventory' %}">Сбросить</a>{% endif %}
+</form>
+
+{% if rows %}
+<div class="table-wrap">
+<table class="data table-stack">
+  <thead>
+    <tr>
+      <th>Товар</th><th class="num">На складе</th><th>Цена на полке</th><th class="num">Себестоимость ед.</th>
+      <th class="num">Наценка</th><th class="num">Запас по себестоимости</th>
+      <th class="num">Интерес покупателей</th><th class="num">Продано за 7 дн.</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td data-label="Товар"><span class="emo">{{ r.p.emoji }}</span> {{ r.p.name }}</td>
+      <td data-label="На складе" class="num {% if r.item.quantity == 0 %}neg{% endif %}">
+        {{ r.item.quantity }} шт.{% if r.incoming %}<small class="sub">+{{ r.incoming }} в пути</small>{% endif %}
+      </td>
+      <td data-label="Цена на полке">
+        <form method="post" action="{% url 'set_price' %}" class="inline-form price-form">
+          {% csrf_token %}
+          <input type="hidden" name="item" value="{{ r.item.id }}">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <input name="price" value="{{ r.item.price|dollars }}" inputmode="decimal" aria-label="Цена, $ — {{ r.p.name }}" size="6">
+          <button class="btn btn-mini">Сохранить</button>
+        </form>
+        <small class="sub">привычная {{ r.p.base_price|money }}</small>
+      </td>
+      <td data-label="Себестоимость ед." class="num">{% if r.item.quantity %}${{ r.item.avg_cost|dollars }}{% else %}—{% endif %}</td>
+      <td data-label="Наценка" class="num">{% if r.margin is not None %}{{ r.margin }}%{% else %}—{% endif %}</td>
+      <td data-label="Запас по себестоимости" class="num">{{ r.value_cost|money }}</td>
+      <td data-label="Интерес покупателей" class="num">{{ r.item.popularity|f2 }}</td>
+      <td data-label="Продано за 7 дн." class="num">{{ r.sold7 }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr>
+      <td>Итого по списку</td>
+      <td class="num">{{ totals.units }} шт.</td>
+      <td></td><td></td><td></td>
+      <td class="num">{{ totals.cost|money }}</td>
+      <td colspan="2" class="num muted">на полках в рознице: {{ totals.retail|money }}</td>
+    </tr>
+  </tfoot>
+</table>
+</div>
+<p class="muted small">Себестоимость единицы — средневзвешенная по поставкам: если закупали по разной цене, при продаже списывается средняя.</p>
+{% else %}
+<p class="empty">{% if q or status %}Ничего не найдено. <a href="{% url 'inventory' %}">Сбросить фильтр</a>.{% else %}На складе пока нет позиций.{% endif %}</p>
+{% endif %}
+
+{% if locked %}
+<section class="block locked-note">
+  <h2>Откроется позже</h2>
+  <p>Этап «{{ next_stage_name }}» добавит: {% for p in locked %}{{ p.emoji }} {{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+</section>
+{% endif %}
+{% endblock %}

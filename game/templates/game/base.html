@@ -1,0 +1,88 @@
+{% load static game_extras %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Магазин{% endblock %} · От ларька до сети</title>
+  <link rel="stylesheet" href="{% static 'game/style.css' %}">
+  <script src="{% static 'game/app.js' %}" defer></script>
+</head>
+<body class="stage-{{ game.stage }}">
+  <a class="skip" href="#main">К содержимому</a>
+
+  <header class="top">
+    <div class="top-row">
+      <a class="brand" href="{% url 'dashboard' %}">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M3 15 L8 4 H32 L37 15 Z" fill="#fff"/>
+          <path d="M8 4 L5.6 15 H11 L12.5 4Z M17 4 L16 15 H24 L23 4Z M27.5 4 L29 15 H34.4 L32 4Z" fill="#F4C430"/>
+          <rect x="6" y="17" width="28" height="19" rx="1.5" fill="#fff" opacity=".92"/>
+          <rect x="11" y="22" width="18" height="6" fill="#23407A"/>
+        </svg>
+        <span><strong>{{ active_store.name }}</strong><small>{{ stage_name }}</small></span>
+      </a>
+
+      {% if stores|length > 1 %}
+      <form class="store-pick" method="post" action="{% url 'select_store' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label for="store-select">Точка</label>
+        <select id="store-select" name="store" data-autosubmit>
+          {% for s in stores %}<option value="{{ s.id }}" {% if s.id == active_store.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+        <noscript><button>Выбрать</button></noscript>
+      </form>
+      {% endif %}
+
+      <div class="top-money" aria-label="Деньги">
+        <span><small>Касса точки</small><strong>{{ active_store.cash|money }}</strong></span>
+        <span class="owner"><small>У владельца</small><strong>{{ game.owner_cash|money }}</strong></span>
+      </div>
+
+      <form class="day-form" method="post" action="{% url 'next_day' %}" data-busy="Идёт день…">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <span class="day-now"><small>Сейчас</small><strong>{{ day_label }}</strong></span>
+        <button class="btn btn-tag">Закрыть день</button>
+      </form>
+    </div>
+
+    <nav class="tabs" aria-label="Разделы">
+      {% for item in nav %}
+        <a href="{% url item.name %}" class="{% if item.active %}on{% endif %}" {% if item.active %}aria-current="page"{% endif %}>
+          {{ item.label }}{% if item.locked %}<span class="lock" title="Откроется на этапе «Магазин»">🔒</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+  </header>
+
+  {% if messages %}
+  <div class="toasts">
+    {% for m in messages %}
+    <div class="toast {{ m.tags }}" role="{% if m.level >= 40 %}alert{% else %}status{% endif %}">
+      <span>{{ m }}</span>
+      <button type="button" class="toast-x" aria-label="Закрыть сообщение">×</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <main id="main">{% block content %}{% endblock %}</main>
+
+  <footer class="foot">
+    <p>Без внешних сервисов и ключей. Состояние игры лежит в файле <code>data/db.sqlite3</code>, сброс — кнопкой справа или удалением файла.</p>
+    <details class="newgame">
+      <summary>Начать заново</summary>
+      <form method="post" action="{% url 'new_game' %}" data-confirm="Удалить весь прогресс и начать новую игру?">
+        {% csrf_token %}
+        <label>Seed (необязательно)
+          <input name="seed" inputmode="numeric" placeholder="{{ game.seed }}">
+        </label>
+        <button class="btn btn-danger">Удалить прогресс и начать заново</button>
+      </form>
+    </details>
+  </footer>
+
+  <div id="busy" hidden role="status" aria-live="polite"><div class="busy-box"><span class="spinner" aria-hidden="true"></span><span id="busy-text">Подождите…</span></div></div>
+</body>
+</html>

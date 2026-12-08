@@ -1,0 +1,190 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Магазин{% endblock %}
+
+{% block content %}
+<section class="kpis" aria-label="Деньги и товар">
+  <div class="kpi"><small>Касса точки</small><strong>{{ active_store.cash|money }}</strong>
+    {% if reserved %}<span class="sub">{{ reserved|money }} занято заказами в пути, свободно {{ available|money }}</span>{% else %}<span class="sub">Деньги этой точки</span>{% endif %}
+  </div>
+  <div class="kpi"><small>Касса всей сети</small><strong>{{ network_cash|money }}</strong><span class="sub">{{ stores_count }} {% if stores_count == 1 %}точка{% else %}точек{% endif %}</span></div>
+  <div class="kpi"><small>Товар на складе</small><strong>{{ store_inventory|money }}</strong><span class="sub">по себестоимости, эта точка</span></div>
+  <div class="kpi owner"><small>Деньги владельца</small><strong>{{ game.owner_cash|money }}</strong><span class="sub">отдельно от касс, не в прибыли</span></div>
+</section>
+
+<div class="dash">
+  <div class="maincol">
+  <section class="scene" aria-label="Витрина: {{ active_store.name }}">
+    <div class="scene-sign"><strong>{{ active_store.name }}</strong><span>{{ stage_name }}</span></div>
+    <div class="awning" aria-hidden="true"></div>
+    <div class="shelves">
+      {% for s in shelves %}
+      <div class="slot {{ s.level }}">
+        <span class="slot-emoji" aria-hidden="true">{{ s.p.emoji }}</span>
+        <span class="slot-name">{{ s.p.name }}</span>
+        <span class="slot-bar" aria-hidden="true"><i style="width: {{ s.fill }}%"></i></span>
+        <span class="slot-qty">
+          {% if s.item.quantity %}{{ s.item.quantity }} шт.{% else %}нет в наличии{% endif %}
+          {% if s.incoming %}<em>+{{ s.incoming }} в пути</em>{% endif %}
+        </span>
+        <span class="tag">{{ s.item.price|money }}</span>
+        {% if s.item.quantity %}
+        <form method="post" action="{% url 'manual_sale' %}" class="slot-form">
+          {% csrf_token %}
+          <input type="hidden" name="product" value="{{ s.p.id }}">
+          <input type="hidden" name="qty" value="1">
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="slot-sell" title="Продать 1 шт. «{{ s.p.name }}» за {{ s.item.price|money }}">Продать 1</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="street" aria-hidden="true">
+      {% for i in walkers %}<span class="walker" style="--i: {{ i }}">🚶</span>{% endfor %}
+    </div>
+    <p class="scene-caption">
+      {% if last %}
+        {{ last_summary.day|dayname }}, день {{ last_summary.day }}: пришло {{ last.customers }}, продано {{ last.units }} шт.,
+        выручка {{ last.revenue|money }}{% if last.missed %}; <strong class="neg">упущено {{ last.missed }} шт.</strong> — не было товара{% endif %}.
+      {% else %}
+        Ни один день ещё не закрыт. Покупатели придут, когда вы нажмёте «Закрыть день».
+      {% endif %}
+    </p>
+  </section>
+
+  {% if empty_start %}
+  <section class="hint" role="note">
+    <strong>Полки пусты.</strong> Чтобы было что продавать, закажите товар на рынке: он приедет сразу и деньги спишутся из кассы.
+    <a class="btn btn-primary" href="{% url 'orders' %}">Заказать товар</a>
+  </section>
+  {% elif low_items %}
+  <section class="hint warn" role="note">
+    <strong>Заканчивается:</strong>
+    {% for s in low_items %}{{ s.p.emoji }} {{ s.p.name }} ({{ s.item.quantity }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+    <a href="{% url 'orders' %}">Заказать</a>
+    {% if game.stage >= 2 %}или <a href="{% url 'automation' %}">настроить автозаказ</a>{% endif %}
+  </section>
+  {% endif %}
+
+  <div class="cols">
+  <section class="block">
+    <h2>Продать вручную</h2>
+    {% if sellable %}
+    <form method="post" action="{% url 'manual_sale' %}" class="inline-form wrap" data-busy="Проводим продажу…">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <label>Товар
+        <select name="product">
+          {% for s in sellable %}<option value="{{ s.p.id }}">{{ s.p.emoji }} {{ s.p.name }}: {{ s.item.quantity }} шт., {{ s.item.price|money }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Сколько
+        <input type="number" name="qty" value="1" min="1" inputmode="numeric">
+      </label>
+      <button class="btn btn-primary">Продать</button>
+    </form>
+    <p class="muted small">Нельзя продать больше, чем лежит на полке: система откажет и скажет, сколько есть.</p>
+    {% else %}
+    <p class="empty">Продавать нечего: полки пусты. Сначала <a href="{% url 'orders' %}">примите поставку</a>.</p>
+    {% endif %}
+  </section>
+  <section class="block">
+    <h2>Забрать деньги себе</h2>
+    <form method="post" action="{% url 'withdraw' %}" class="inline-form wrap">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="store" value="{{ active_store.id }}">
+      <label>Сумма, $
+        <input name="amount" inputmode="decimal" placeholder="10.00" required>
+      </label>
+      <button class="btn btn-ghost">Забрать из кассы «{{ active_store.name }}»</button>
+    </form>
+    <p class="muted small">Деньги уходят в кошелёк владельца. Это не расход: они не уменьшают прибыль, но и из кассы пропадают.</p>
+  </section>
+  </div>
+
+  <div class="cols">
+  <section class="block">
+    <h2>Прибыль по дням{% if series %} <small class="muted">последние {{ series|length }}</small>{% endif %}</h2>
+    {% if series %}
+      {% sparkline profit_series %}
+      {% if week %}
+      <dl class="mini-stats">
+        <div><dt>Выручка за 7 дн.</dt><dd>{{ week.revenue|money }}</dd></div>
+        <div><dt>Чистая прибыль</dt><dd class="{{ week.net_profit|tone }}">{{ week.net_profit|smoney }}</dd></div>
+      </dl>
+      {% endif %}
+    {% else %}
+      <p class="empty">Графика пока нет: закройте первый день.</p>
+    {% endif %}
+  </section>
+  <section class="block">
+    <h2>Последние операции</h2>
+    {% if recent %}
+    <table class="mini">
+      <tbody>
+      {% for op in recent %}
+        <tr>
+          <td class="muted">д. {{ op.day }}</td>
+          <td>{{ op.get_type_display }}{% if op.product %}: {{ op.product.name }}{% endif %}</td>
+          <td class="num {{ op.cash_delta|tone }}">{{ op.cash_delta|smoney }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <a class="more" href="{% url 'ledger' %}?store={{ active_store.id }}">Весь журнал</a>
+    {% endif %}
+  </section>
+  </div>
+  </div>
+
+  <aside class="side">
+    <section class="daybox">
+      <h2>{{ day_label }}</h2>
+      <p class="muted">Подготовьтесь: закажите товар, поправьте цены, продайте что-то вручную. Потом закройте день: придут покупатели, спишется аренда, приедут заказы.</p>
+      <form method="post" action="{% url 'next_day' %}" data-busy="Идёт день…">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-tag btn-block">Закрыть день {{ game.day }} → день {{ game.day|add:1 }}</button>
+      </form>
+      <form method="post" action="{% url 'simulate' %}" class="sim" data-busy="Симуляция: идут дни, создаются операции…">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label for="sim-days">Прокрутить сразу</label>
+        <div class="row">
+          <input id="sim-days" type="number" name="days" value="30" min="1" max="{{ max_days }}" inputmode="numeric">
+          <span>дн.</span>
+          <button class="btn btn-ghost">Прокрутить</button>
+        </div>
+        <small>Без вашего участия: работает только автоматизация. До {{ max_days }} дней, это создаёт тысячи операций для проверки таблиц.</small>
+      </form>
+    </section>
+
+    <section class="stagebox" aria-labelledby="stage-h">
+      <h2 id="stage-h">{% if stage.final %}Вы — торговая сеть{% else %}Дальше: {{ stage.next_name }}{% endif %}</h2>
+      {% if stage.final %}
+        <p class="muted">Последний этап. Открывайте точки на странице «Сеть» и следите за итогами в «Отчётах».</p>
+      {% else %}
+        <ul class="checks">
+          {% for c in stage.conditions %}
+          <li class="{% if c.ok %}ok{% endif %}">
+            <span class="check-label">{{ c.label }}</span>
+            <span class="check-val">{% if c.money %}{{ c.current|money }} из {{ c.required|money }}{% else %}{{ c.current }} из {{ c.required }}{% endif %}</span>
+            <span class="meter" aria-hidden="true"><i style="width: {{ c.pct }}%"></i></span>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="muted small">Расширение стоит {{ stage.cost|money }} из кассы главной точки. Откроется:</p>
+        <ul class="unlocks">{% for u in stage.unlocks %}<li>{{ u }}</li>{% endfor %}</ul>
+        <form method="post" action="{% url 'upgrade_stage' %}" data-confirm="Расширить бизнес за {{ stage.cost|money }}?">
+          {% csrf_token %}
+          <button class="btn btn-primary btn-block" {% if not stage.can_upgrade %}disabled{% endif %}>
+            {% if stage.can_upgrade %}Перейти на этап «{{ stage.next_name }}»{% else %}Условия ещё не выполнены{% endif %}
+          </button>
+        </form>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

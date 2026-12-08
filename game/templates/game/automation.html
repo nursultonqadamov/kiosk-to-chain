@@ -1,0 +1,95 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Автоматизация{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Автоматизация: {{ active_store.name }}</h1>
+  <p class="muted">Правило «если на складе (с учётом товара в пути) осталось не больше N — заказать M штук». Проверка идёт в начале каждого нового дня, после приезда поставок.</p>
+</div>
+
+{% if locked %}
+<section class="block locked-note">
+  <h2>🔒 Откроется на этапе «{{ unlock_stage }}»</h2>
+  <p>Пока вы вручную заказываете у рынка. Когда вырастете до магазина, здесь можно будет задать правила автозаказа, а каждое срабатывание появится в журнале автоматизации с остатком до и после.</p>
+  <a class="btn btn-primary" href="{% url 'dashboard' %}">Что нужно для расширения</a>
+</section>
+{% else %}
+<div class="cols rules-cols">
+  <section class="block">
+    <h2>Новое правило</h2>
+    {% if free_products %}
+    <form method="post" action="{% url 'rule_create' %}" class="stack-form" data-busy="Сохраняем правило…">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'automation' %}">
+      <label>Товар
+        <select name="product">{% for p in free_products %}<option value="{{ p.id }}">{{ p.emoji }} {{ p.name }}</option>{% endfor %}</select>
+      </label>
+      <label>Поставщик
+        <select name="supplier">{% for s in suppliers %}<option value="{{ s.id }}" {% if forloop.last %}selected{% endif %}>{{ s.name }} · {{ s.cost_percent }}% цены, {% if s.lead_days %}{{ s.lead_days }} дн.{% else %}сразу{% endif %}{% if s.min_batch > 1 %}, от {{ s.min_batch }} шт.{% endif %}</option>{% endfor %}</select>
+      </label>
+      <div class="two">
+        <label>Заказывать, когда осталось ≤ <input type="number" name="threshold" value="12" min="0" inputmode="numeric"></label>
+        <label>Сколько заказывать, шт. <input type="number" name="order_qty" value="30" min="1" inputmode="numeric"></label>
+      </div>
+      <button class="btn btn-primary">Создать правило</button>
+    </form>
+    {% else %}
+    <p class="empty">Для всех товаров этой точки правила уже есть.</p>
+    {% endif %}
+  </section>
+
+  <section class="block">
+    <h2>Правила</h2>
+    {% if rule_rows %}
+    <div class="table-wrap">
+    <table class="data compact">
+      <thead><tr><th>Товар</th><th>Правило</th><th class="num">Сейчас</th><th class="num">Срабатываний</th><th></th></tr></thead>
+      <tbody>
+        {% for r in rule_rows %}
+        <tr class="{% if not r.rule.enabled %}off{% endif %}">
+          <td>{{ r.rule.product.emoji }} {{ r.rule.product.name }}</td>
+          <td>≤ {{ r.rule.threshold }} → {{ r.rule.order_qty }} шт.<small class="sub">{{ r.rule.supplier.name }}</small></td>
+          <td class="num">{{ r.stock }}{% if r.incoming %} <small class="sub">+{{ r.incoming }} в пути</small>{% endif %}</td>
+          <td class="num">{{ r.rule.trigger_count }}{% if r.rule.last_triggered_day %}<small class="sub">последний — день {{ r.rule.last_triggered_day }}</small>{% endif %}</td>
+          <td class="actions">
+            <form method="post" action="{% url 'rule_toggle' r.rule.id %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'automation' %}"><button class="btn btn-mini">{% if r.rule.enabled %}Выключить{% else %}Включить{% endif %}</button></form>
+            <form method="post" action="{% url 'rule_delete' r.rule.id %}" data-confirm="Удалить правило?">{% csrf_token %}<input type="hidden" name="next" value="{% url 'automation' %}"><button class="btn btn-mini">Удалить</button></form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="empty">Правил пока нет. Создайте первое слева: например, «хлеб ≤ 12 → заказать 30 шт.».</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="block">
+  <h2>Журнал автоматизации</h2>
+  {% if logs %}
+  <div class="table-wrap tall short">
+  <table class="data compact">
+    <thead><tr><th>День</th><th>Товар</th><th>Что произошло</th><th class="num">Склад до → после</th><th class="num">Заказано</th><th>Подробности</th></tr></thead>
+    <tbody>
+      {% for l in logs %}
+      <tr>
+        <td>{{ l.day }}</td>
+        <td>{{ l.product.emoji }} {{ l.product.name }}</td>
+        <td><span class="badge {% if l.status == 'ordered' %}b-ok{% elif l.status == 'no_funds' %}b-bad{% else %}b-off{% endif %}">{{ l.get_status_display }}</span></td>
+        <td class="num">{{ l.stock_before }} → {{ l.stock_after }}{% if l.incoming_before %}<small class="sub">в пути было {{ l.incoming_before }}</small>{% endif %}</td>
+        <td class="num">{% if l.quantity %}{{ l.quantity }} шт. · {{ l.cost|money }}{% else %}—{% endif %}</td>
+        <td class="note">{{ l.message }}{% if l.order_id %} <small class="sub">заказ №{{ l.order_id }}</small>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">Правила ещё не срабатывали. Закройте день или прокрутите несколько дней на главной.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

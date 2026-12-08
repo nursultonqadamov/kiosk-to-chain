@@ -1,0 +1,135 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Отчёты{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Отчёты и сверка</h1>
+  <p class="muted">Все цифры считаются заново из журнала операций за выбранный период, а не берутся из сохранённых итогов.</p>
+</div>
+
+<form class="filters" method="get">
+  <label>Период
+    <select name="range" data-toggle-custom>
+      <option value="all" {% if preset == 'all' %}selected{% endif %}>Всё время</option>
+      <option value="7" {% if preset == '7' %}selected{% endif %}>Последние 7 дней</option>
+      <option value="30" {% if preset == '30' %}selected{% endif %}>Последние 30 дней</option>
+      <option value="custom" {% if preset == 'custom' %}selected{% endif %}>Свой период…</option>
+    </select>
+  </label>
+  <span class="custom-range" {% if preset != 'custom' %}hidden{% endif %}>
+    <label>С дня <input name="day_from" value="{{ d0 }}" inputmode="numeric" size="4"></label>
+    <label>По день <input name="day_to" value="{{ d1 }}" inputmode="numeric" size="4"></label>
+  </span>
+  <label>Точка
+    <select name="store">
+      <option value="all">Вся сеть</option>
+      {% for s in stores %}<option value="{{ s.id }}" {% if store_param == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="btn btn-ghost">Показать</button>
+</form>
+{% if error %}<p class="warnbox" role="alert">{{ error }} Показан весь период.</p>{% endif %}
+<p class="period">Дни с {{ d0 }} по {{ d1 }}{% if d1 == last_day %} (последний день ещё не закрыт, в нём только ваши ручные действия){% endif %}.</p>
+
+<div class="cols">
+  <section class="block">
+    <h2>Результат за период</h2>
+    <table class="ledger-sum">
+      <tr><th>Выручка</th><td class="num">{{ report.revenue|money }}</td><td class="why">сумма всех продаж</td></tr>
+      <tr><th>− Себестоимость проданного</th><td class="num">{{ report.cogs|money }}</td><td class="why">средняя цена закупки × проданные штуки</td></tr>
+      <tr class="subtotal"><th>= Валовая прибыль</th><td class="num {{ report.gross_profit|tone }}">{{ report.gross_profit|smoney }}</td><td class="why">{% if report.margin_pct is not None %}{{ report.margin_pct }}% от выручки{% else %}продаж не было{% endif %}</td></tr>
+      <tr><th>− Аренда</th><td class="num">{{ report.rent|money }}</td><td class="why">каждый день каждой точки</td></tr>
+      <tr><th>− Открытие точек и расширение</th><td class="num">{{ report.opening_fees|add:report.upgrades|money }}</td><td class="why">разовые траты на рост</td></tr>
+      <tr class="total"><th>= Чистая прибыль</th><td class="num {{ report.net_profit|tone }}">{{ report.net_profit|smoney }}</td><td class="why">выручка − себестоимость − расходы</td></tr>
+    </table>
+    <h3>Не входит в прибыль</h3>
+    <table class="ledger-sum">
+      <tr><th>Закупки товара</th><td class="num">{{ report.purchases|money }}</td><td class="why">превратились в остатки, а не в расход</td></tr>
+      <tr class="owner-row"><th>Забрал владелец</th><td class="num">{{ report.withdrawals|money }}</td><td class="why">личные деньги, отдельно от касс</td></tr>
+    </table>
+  </section>
+
+  <section class="block">
+    <h2>Куда ушли деньги из касс</h2>
+    <table class="ledger-sum">
+      <tr><th>Касса на начало периода</th><td class="num">{{ report.opening_cash|money }}</td><td></td></tr>
+      {% for label, value in report.cash_flow %}
+      {% if value %}<tr><th>{{ label }}</th><td class="num {{ value|tone }}">{{ value|smoney }}</td><td></td></tr>{% endif %}
+      {% endfor %}
+      <tr class="total"><th>Касса на конец периода</th><td class="num">{{ report.closing_cash|money }}</td>
+        <td class="why">{% if report.cash_flow_check %}<span class="badge b-ok">сходится</span>{% else %}<span class="badge b-bad">не сходится</span>{% endif %}</td></tr>
+    </table>
+    <p class="muted small">Строки с нулём скрыты. Сумма строк равна изменению кассы по журналу.</p>
+  </section>
+</div>
+
+{% if by_store %}
+<section class="block">
+  <h2>По точкам</h2>
+  <div class="table-wrap">
+  <table class="data compact">
+    <thead><tr><th>Точка</th><th class="num">Выручка</th><th class="num">Себестоимость</th><th class="num">Расходы</th><th class="num">Чистая прибыль</th><th class="num">Касса на конец</th></tr></thead>
+    <tbody>
+      {% for row in by_store %}
+      <tr><td>{{ row.store.name }}</td><td class="num">{{ row.r.revenue|money }}</td><td class="num">{{ row.r.cogs|money }}</td><td class="num">{{ row.r.expenses|money }}</td>
+          <td class="num {{ row.r.net_profit|tone }}">{{ row.r.net_profit|smoney }}</td><td class="num">{{ row.r.closing_cash|money }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="block">
+  <h2>По дням {% if series_truncated %}<small class="muted">последние 60 дней периода</small>{% endif %}</h2>
+  {% if series %}
+    {% sparkline profit_series 520 70 %}
+    <div class="table-wrap tall short">
+    <table class="data compact">
+      <thead><tr><th>День</th><th class="num">Выручка</th><th class="num">Себестоимость</th><th class="num">Расходы</th><th class="num">Прибыль</th><th class="num">Продано, шт.</th></tr></thead>
+      <tbody>
+        {% for r in series %}
+        <tr><td>{{ r.day }} ({{ r.day|dayname }})</td><td class="num">{{ r.revenue|money }}</td><td class="num">{{ r.cogs|money }}</td><td class="num">{{ r.expenses|money }}</td>
+            <td class="num {{ r.profit|tone }}">{{ r.profit|smoney }}</td><td class="num">{{ r.units }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% else %}
+    <p class="empty">В этом периоде нет дней.</p>
+  {% endif %}
+</section>
+
+<section class="block rec" id="reconcile">
+  <h2>Сверка с журналом
+    {% if rec.ok %}<span class="badge b-ok">всё сходится</span>{% else %}<span class="badge b-bad">есть расхождения</span>{% endif %}
+  </h2>
+  <p class="muted">Сохранённые остатки и деньги пересчитываются из {{ rec.ops_count }} записей журнала и сравниваются с тем, что показывают другие страницы. <a href="{% url 'ledger' %}?format=csv">Скачать весь журнал (CSV)</a>, чтобы сверить вручную.</p>
+
+  {% if not rec.ok %}
+  <ul class="issues">{% for i in rec.issues %}<li>{{ i }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <div class="table-wrap">
+  <table class="data compact">
+    <thead><tr><th>Касса точки</th><th class="num">Хранится</th><th class="num">По журналу</th><th></th></tr></thead>
+    <tbody>
+      {% for r in rec.cash_rows %}
+      <tr><td>{{ r.store.name }}</td><td class="num">{{ r.stored|money }}</td><td class="num">{{ r.journal|money }}</td><td>{% if r.ok %}✓{% else %}<span class="neg">✗</span>{% endif %}</td></tr>
+      {% endfor %}
+      <tr><td>Деньги владельца</td><td class="num">{{ rec.owner.stored|money }}</td><td class="num">{{ rec.owner.journal|money }}</td><td>{% if rec.owner.ok %}✓{% else %}<span class="neg">✗</span>{% endif %}</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Баланс бизнеса</h3>
+  <table class="ledger-sum identity">
+    <tr><th>Кассы сети</th><td class="num">{{ rec.identity.cash|money }}</td><th>Стартовый капитал</th><td class="num">{{ rec.identity.capital|money }}</td></tr>
+    <tr><th>+ Деньги владельца</th><td class="num">{{ rec.identity.owner|money }}</td><th>+ Чистая прибыль</th><td class="num">{{ rec.identity.net_profit|money }}</td></tr>
+    <tr><th>+ Товар на складах (себест.)</th><td class="num">{{ rec.identity.inventory|money }}</td><th></th><td></td></tr>
+    <tr class="total"><th>Всего у бизнеса</th><td class="num">{{ rec.identity.left|money }}</td><th>Всего вложено и заработано</th><td class="num">{{ rec.identity.right|money }}</td></tr>
+  </table>
+  <p class="muted small">Слева — где сейчас деньги и товар, справа — откуда они взялись. Если журнал и остатки согласованы, обе суммы равны копейка в копейку. Сверено позиций склада: {{ rec.stock_rows|length }}.</p>
+</section>
+{% endblock %}

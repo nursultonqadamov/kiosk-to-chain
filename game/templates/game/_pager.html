@@ -1,0 +1,11 @@
+{% if page.paginator.num_pages > 1 %}
+<nav class="pager" aria-label="Страницы журнала">
+  {% if page.has_previous %}
+    <a href="?{% if qs_no_page %}{{ qs_no_page }}&amp;{% endif %}page={{ page.previous_page_number }}">← Новее</a>
+  {% else %}<span class="off">← Новее</span>{% endif %}
+  <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}
+    <a href="?{% if qs_no_page %}{{ qs_no_page }}&amp;{% endif %}page={{ page.next_page_number }}">Старее →</a>
+  {% else %}<span class="off">Старее →</span>{% endif %}
+</nav>
+{% endif %}

@@ -1,0 +1,100 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Адаптация{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Адаптация: интерес покупателей</h1>
+  <p class="muted">Покупатели запоминают, где всегда есть нужный товар. У каждого товара в каждой точке свой коэффициент интереса. Он меняет, как часто этот товар выбирают, и только в будущих днях: проведённые продажи никогда не пересчитываются.</p>
+</div>
+
+<div class="cols">
+  <section class="block">
+    <h2>Как это работает</h2>
+    <ol class="how">
+      <li>Каждый день считаем <strong>долю обслуженного спроса</strong>: проданные штуки ÷ штуки, которые хотели купить.</li>
+      <li>Коэффициент меняется на <code>скорость × (доля − цель)</code>, то есть ×(1 + {{ game.adaptation_rate|num }} × (доля − {{ game.adaptation_target|num }})).</li>
+      <li>Пустая полка (доля 0%) уменьшает интерес на {{ drop_pct }}% за день, полка с запасом (100%) повышает на {{ grow_pct }}% в день.</li>
+      <li>Коэффициент не выходит за границы {{ game.adaptation_min|num }}–{{ game.adaptation_max|num }}. Начальное значение — 1,00.</li>
+    </ol>
+    <p class="muted small">Что влияет: только спрос и остатки по дням. Цена влияет отдельно и не меняет коэффициент. Данные для каждого шага сохраняются и показаны в таблице ниже.</p>
+  </section>
+
+  <section class="block">
+    <h2>Параметры</h2>
+    <form method="post" action="{% url 'adaptation_settings' %}" class="stack-form" data-busy="Сохраняем…">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'adaptation' %}">
+      <label class="check"><input type="checkbox" name="enabled" {% if game.adaptation_enabled %}checked{% endif %}> Адаптация включена</label>
+      <div class="two">
+        <label>Скорость обучения <input name="rate" value="{{ game.adaptation_rate|num }}" inputmode="decimal"><small>0.01–0.50, начальная {{ defaults.rate }}</small></label>
+        <label>Цель по обслуженному спросу <input name="target" value="{{ game.adaptation_target|num }}" inputmode="decimal"><small>0.30–1.00, начальная {{ defaults.target }}</small></label>
+      </div>
+      <div class="two">
+        <label>Минимум коэффициента <input name="min_factor" value="{{ game.adaptation_min|num }}" inputmode="decimal"><small>начальный {{ defaults.min_factor }}</small></label>
+        <label>Максимум коэффициента <input name="max_factor" value="{{ game.adaptation_max|num }}" inputmode="decimal"><small>начальный {{ defaults.max_factor }}</small></label>
+      </div>
+      <button class="btn btn-primary">Сохранить параметры</button>
+    </form>
+    <form method="post" action="{% url 'adaptation_reset' %}" class="reset" data-confirm="Сбросить адаптацию: все коэффициенты станут 1,00, параметры — начальными?">
+      {% csrf_token %}<input type="hidden" name="next" value="{% url 'adaptation' %}">
+      <button class="btn btn-ghost" {% if is_default and not any_changed %}disabled title="Сбрасывать нечего"{% endif %}>Сбросить адаптацию</button>
+      <small class="muted">{% if is_default and not any_changed %}Сейчас всё в начальном состоянии.{% else %}Вернёт все коэффициенты к 1,00 и параметры к начальным. Операции и история спроса останутся.{% endif %}</small>
+    </form>
+  </section>
+</div>
+
+<section class="block">
+  <h2>Что изменилось: {{ active_store.name }} <small class="muted">спрос за дни с {{ window }}</small></h2>
+  <div class="table-wrap">
+  <table class="data compact adapt">
+    <thead><tr>
+      <th>Товар</th><th>Интерес: было 1,00 → стало</th><th class="num">Хотели купить</th><th class="num">Продано</th><th class="num">Упущено</th><th class="num">Обслужено</th><th>Последние дни</th>
+    </tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><span class="emo">{{ r.p.emoji }}</span> {{ r.p.name }}</td>
+        <td>
+          <div class="factor">
+            <span class="factor-bar" aria-hidden="true"><i class="base"></i><b style="left: {{ r.pos }}%"></b></span>
+            <strong class="{% if r.item.popularity < 0.995 %}neg{% elif r.item.popularity > 1.005 %}pos{% endif %}">{{ r.item.popularity|f2 }}</strong>
+          </div>
+        </td>
+        <td class="num">{{ r.demand }}</td>
+        <td class="num">{{ r.sold }}</td>
+        <td class="num {% if r.missed %}neg{% endif %}">{{ r.missed }}</td>
+        <td class="num">{% if r.fill is not None %}{{ r.fill }}%{% else %}—{% endif %}</td>
+        <td>
+          {% if r.history %}
+          <details><summary>{{ r.history|length }} дн.</summary>
+            <table class="mini evidence">
+              <thead><tr><th>День</th><th class="num">Хотели</th><th class="num">Продано</th><th class="num">Интерес</th></tr></thead>
+              {% for h in r.history %}
+              <tr><td>{{ h.day }}</td><td class="num">{{ h.demand_units }}</td><td class="num">{{ h.sold_units }}</td>
+                  <td class="num">{{ h.popularity_before|f2 }} → {{ h.popularity_after|f2 }}</td></tr>
+              {% endfor %}
+            </table>
+          </details>
+          {% else %}<span class="muted">пока нет данных</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if not any_changed %}<p class="empty">Коэффициенты пока равны 1,00: закройте несколько дней, оставив одну из полок пустой, и посмотрите, как упадёт интерес.</p>{% endif %}
+</section>
+
+<section class="block">
+  <h2>Изменения параметров и сбросы</h2>
+  {% if log %}
+  <ul class="timeline">
+    {% for l in log %}<li><span class="muted">день {{ l.day }}</span> {{ l.description }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Параметры не менялись.</p>
+  {% endif %}
+  <p class="muted small">Где хранится: коэффициенты — в таблице <code>game_stockitem</code>, параметры — в <code>game_game</code>, доказательства по дням — в <code>game_dailystat</code> (файл <code>data/db.sqlite3</code>).</p>
+</section>
+{% endblock %}

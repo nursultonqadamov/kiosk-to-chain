@@ -1,0 +1,91 @@
+{% extends "game/base.html" %}
+{% load game_extras %}
+{% block title %}Журнал операций{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Журнал операций</h1>
+  <p class="muted">Каждая покупка, поставка, расход и вывод денег — отдельная запись. Остатки, касса и отчёты считаются только из неё. Записи не редактируются.</p>
+</div>
+
+<form class="filters" method="get">
+  <label>Точка
+    <select name="store">
+      <option value="">Все</option>
+      {% for s in stores %}<option value="{{ s.id }}" {% if f.store == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Операция
+    <select name="type">
+      <option value="">Все</option>
+      {% for value, label in op_types %}<option value="{{ value }}" {% if f.type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Товар
+    <select name="product">
+      <option value="">Все</option>
+      {% for p in products %}<option value="{{ p.id }}" {% if f.product == p.id|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Кто
+    <select name="source">
+      <option value="">Все</option>
+      {% for value, label in sources %}<option value="{{ value }}" {% if f.source == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>С дня <input name="day_from" value="{{ f.day_from }}" inputmode="numeric" size="4"></label>
+  <label>По день <input name="day_to" value="{{ f.day_to }}" inputmode="numeric" size="4"></label>
+  <label class="grow">Поиск <input type="search" name="q" value="{{ f.q }}" placeholder="товар, точка, тип, заметка"></label>
+  <button class="btn btn-ghost">Применить</button>
+  {% if filtered %}<a class="btn btn-link" href="{% url 'ledger' %}">Сбросить</a>{% endif %}
+</form>
+
+<section class="totals" aria-label="Итоги по выбранным записям">
+  <div><small>Записей</small><strong>{{ totals.ops }}</strong></div>
+  <div><small>Выручка</small><strong>{{ totals.revenue|money }}</strong></div>
+  <div><small>Закупки</small><strong>{{ totals.purchases|money }}</strong></div>
+  <div><small>Расходы</small><strong>{{ totals.expenses|money }}</strong></div>
+  <div><small>Забрал владелец</small><strong>{{ totals.withdrawals|money }}</strong></div>
+  <div class="sum"><small>Изменение кассы</small><strong class="{{ totals.cash_delta|tone }}">{{ totals.cash_delta|smoney }}</strong></div>
+  <a class="btn btn-ghost" href="?{{ csv_query }}">Скачать CSV</a>
+</section>
+<p class="muted small">Итоги считаются по всем записям, подходящим под фильтр, а не только по этой странице. Их можно сверить с CSV и со страницей «Отчёты».</p>
+
+{% if page.object_list %}
+<div class="table-wrap tall">
+<table class="data table-stack ledger">
+  <thead>
+    <tr>
+      <th>№</th><th>День</th><th>Точка</th><th>Операция</th><th>Товар</th><th class="num">Кол-во</th>
+      <th class="num">Цена</th><th class="num">Сумма</th><th class="num">Касса, Δ</th><th class="num">Касса после</th>
+      <th class="num">Склад, Δ → после</th><th>Примечание</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for op in page.object_list %}
+    <tr>
+      <td data-label="№" class="muted">{{ op.id }}</td>
+      <td data-label="День">{{ op.day }}</td>
+      <td data-label="Точка">{{ op.store.name }}</td>
+      <td data-label="Операция"><span class="badge t-{{ op.type }}">{{ op.get_type_display }}</span><small class="sub">{{ op.get_source_display }}</small></td>
+      <td data-label="Товар">{% if op.product %}{{ op.product.emoji }} {{ op.product.name }}{% else %}—{% endif %}</td>
+      <td data-label="Кол-во" class="num">{% if op.quantity %}{{ op.quantity }}{% else %}—{% endif %}</td>
+      <td data-label="Цена" class="num">{% if op.unit_price %}{{ op.unit_price|money }}{% else %}—{% endif %}</td>
+      <td data-label="Сумма" class="num">{{ op.amount|money }}</td>
+      <td data-label="Касса, Δ" class="num {{ op.cash_delta|tone }}">{{ op.cash_delta|smoney }}</td>
+      <td data-label="Касса после" class="num">{{ op.cash_after|money }}</td>
+      <td data-label="Склад, Δ → после" class="num">{% if op.stock_after is not None %}{{ op.stock_delta|stringformat:"+d" }} → {{ op.stock_after }}{% else %}—{% endif %}</td>
+      <td data-label="Примечание" class="note">
+        {{ op.note }}{% if op.customer %}{% if op.note %} · {% endif %}чек №{{ op.customer }}{% endif %}
+        {% if op.owner_delta %}<small class="sub">у владельца {{ op.owner_delta|smoney }}</small>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "game/_pager.html" %}
+{% else %}
+<p class="empty">{% if filtered %}Под этот фильтр записей нет. <a href="{% url 'ledger' %}">Сбросить фильтр</a>.{% else %}Записей пока нет.{% endif %}</p>
+{% endif %}
+{% endblock %}
